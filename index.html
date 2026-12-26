@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Bastion Clash — Unlimited Gems</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Top Resource HUD -->
+    <header id="topHud" class="hud-layer">
+      <div class="hud-left">
+        <div class="badge-pill th-pill" id="thPill" title="Town Hall Level">
+          <span class="pill-icon">🏰</span>
+          <div class="pill-meta">
+            <span class="pill-label">Town Hall</span>
+            <span class="pill-value" id="hudThLevel">Lv 1</span>
+          </div>
+        </div>
+        <div class="badge-pill trophy-pill" title="Trophies">
+          <span class="pill-icon">🏆</span>
+          <span class="pill-value" id="hudTrophies">0</span>
+        </div>
+        <div class="badge-pill stars-pill" title="Campaign Stars">
+          <span class="pill-icon">⭐</span>
+          <span class="pill-value" id="hudStars">0</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="res-bar gold-bar" id="goldResBar" title="Click to fill with Unlimited Gems">
+          <div class="res-fill" id="goldFill"></div>
+          <span class="res-icon">🪙</span>
+          <span class="res-value" id="hudGold">2,500</span>
+          <button class="res-plus" data-action="fill-gold" title="Instant Fill Gold (Free Gems)">+</button>
+        </div>
+
+        <div class="res-bar elixir-bar" id="elixirResBar" title="Click to fill with Unlimited Gems">
+          <div class="res-fill" id="elixirFill"></div>
+          <span class="res-icon">🧪</span>
+          <span class="res-value" id="hudElixir">2,500</span>
+          <button class="res-plus" data-action="fill-elixir" title="Instant Fill Elixir (Free Gems)">+</button>
+        </div>
+
+        <div class="res-bar gems-bar" id="gemsResBar" title="Unlimited Gems Active!">
+          <span class="gem-sparkle">💎</span>
+          <span class="res-value" id="hudGems">∞</span>
+          <span class="inf-tag">UNLIMITED</span>
+        </div>
+
+        <button class="icon-btn" id="btnSound" title="Toggle Sound">🔊</button>
+        <button class="icon-btn" id="btnSettings" title="Settings & Save">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Placement Banner (shown when placing a building) -->
+    <div id="placementBanner" class="floating-banner hidden">
+      <div class="banner-text">
+        <strong id="placementName">Building</strong>
+        <span id="placementHint">Click green grass to place</span>
+      </div>
+      <div class="banner-actions">
+        <label class="wall-toggle hidden" id="multiPlaceWrap">
+          <input type="checkbox" id="multiPlaceCheck" checked />
+          Multi-place
+        </label>
+        <button class="btn btn-green hidden" id="btnConfirmPlace">✔ Place</button>
+        <button class="btn btn-red" id="btnCancelPlace">✖ Cancel</button>
+      </div>
+    </div>
+
+    <!-- Battle Top Bar (shown during raid) -->
+    <div id="battleHudTop" class="battle-top hidden">
+      <div class="battle-target">
+        <div class="target-title" id="battleBaseName">Goblin Outpost</div>
+        <div class="target-loot">
+          <span>🪙 <b id="battleLootGold">0</b></span>
+          <span>🧪 <b id="battleLootElixir">0</b></span>
+        </div>
+      </div>
+
+      <div class="battle-center">
+        <div class="timer-pill" id="battleTimer">03:00</div>
+        <div class="stars-display" id="battleStars">
+          <span class="b-star" data-star="1">★</span>
+          <span class="b-star" data-star="2">★</span>
+          <span class="b-star" data-star="3">★</span>
+        </div>
+        <div class="destruct-pct"><span id="battleDestruct">0%</span> Destroyed</div>
+      </div>
+
+      <div class="battle-controls">
+        <button class="btn btn-small btn-amber" id="btnBattleSpeed">1x</button>
+        <button class="btn btn-small btn-red" id="btnEndBattle">End Battle</button>
+      </div>
+    </div>
+
+    <!-- Home Bottom Action Bar -->
+    <footer id="homeBottomBar" class="hud-layer bottom-bar">
+      <div class="bottom-left">
+        <button class="big-action-btn attack-btn" id="btnAttack">
+          <span class="btn-emoji">⚔️</span>
+          <span class="btn-label">ATTACK</span>
+        </button>
+        <button class="action-btn army-btn" id="btnArmy">
+          <span class="btn-emoji">🛡️</span>
+          <span class="btn-label">Army</span>
+          <span class="btn-badge" id="armyBadge">0/20</span>
+        </button>
+      </div>
+
+      <!-- Selected Building Contextual Bar -->
+      <div id="selectedPanel" class="selected-panel hidden">
+        <div class="sel-header">
+          <span class="sel-icon" id="selIcon">🏰</span>
+          <div>
+            <div class="sel-title" id="selTitle">Town Hall</div>
+            <div class="sel-sub" id="selSub">Level 1 • HP 1200/1200</div>
+          </div>
+        </div>
+        <div class="sel-buttons" id="selButtons"></div>
+      </div>
+
+      <div class="bottom-right">
+        <button class="action-btn collect-btn hidden" id="btnCollectAll">
+          <span class="btn-emoji">✨</span>
+          <span class="btn-label">Collect</span>
+        </button>
+        <button class="action-btn gem-btn" id="btnInstantAll" title="Finish all upgrades & training instantly with Unlimited Gems">
+          <span class="btn-emoji">💎</span>
+          <span class="btn-label">Instant All</span>
+        </button>
+        <button class="big-action-btn shop-btn" id="btnShop">
+          <span class="btn-emoji">🏪</span>
+          <span class="btn-label">SHOP</span>
+        </button>
+      </div>
+    </footer>
+
+    <!-- Battle Troop Deployment Bar -->
+    <div id="battleTroopBar" class="troop-deploy-bar hidden">
+      <div class="deploy-hint">Select a troop, then click outside the red zone to deploy</div>
+      <div class="troop-cards" id="battleTroopCards"></div>
+    </div>
+
+    <!-- Zoom Controls -->
+    <div class="zoom-controls" id="zoomControls">
+      <button class="zoom-btn" id="btnZoomIn" title="Zoom In">+</button>
+      <button class="zoom-btn" id="btnZoomOut" title="Zoom Out">−</button>
+      <button class="zoom-btn" id="btnRecenter" title="Center Camera">⌖</button>
+    </div>
+
+    <!-- Modal Overlay -->
+    <div id="modalBackdrop" class="modal-backdrop hidden">
+      <div class="modal-card" id="modalCard">
+        <div class="modal-header">
+          <h2 id="modalTitle">Modal</h2>
+          <button class="modal-close" id="modalClose">✕</button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container"></div>
+  </div>
+
+  <script src="./src/data.js"></script>
+  <script src="./src/audio.js"></script>
+  <script src="./src/renderer.js"></script>
+  <script src="./src/engine.js"></script>
+  <script src="./src/ui.js"></script>
+  <script src="./src/main.js"></script>
+</body>
+</html>
