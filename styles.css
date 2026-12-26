@@ -111,6 +111,12 @@ html, body, #app {
 .gold-bar .res-fill { background: linear-gradient(90deg, #b45309, #fbbf24); }
 .elixir-bar { border-color: #e879f9; }
 .elixir-bar .res-fill { background: linear-gradient(90deg, #86198f, #e879f9); }
+.dark-bar { border-color: #a855f7; }
+.dark-bar .res-fill { background: linear-gradient(90deg, #1e1b4b, #7e22ce); }
+
+.troop-card.hero-card { border-color: #facc15; background: linear-gradient(180deg, #92400e, #451a03); }
+.troop-card.spell-card { border-color: #38bdf8; background: linear-gradient(180deg, #1e3a8a, #3b0764); }
+.troop-card.ability-ready { border-color: #fef08a; box-shadow: 0 0 18px rgba(250, 204, 21, 0.85); animation: pulseGem 1s infinite ease-in-out; }
 
 .gems-bar {
   border-color: #34d399;
