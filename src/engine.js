@@ -1,12 +1,14 @@
 (function () {
   window.BC = window.BC || {};
 
-  const SAVE_KEY = 'bastion_clash_save_v1';
+  const SAVE_KEY = 'bastion_clash_save_v2';
   const {
     GRID_SIZE,
     BUILDINGS,
     TROOPS,
     TROOP_ORDER,
+    SPELLS,
+    SPELL_ORDER,
     getBuildingMaxHp,
     getBuildingUpgradeCost,
     getBuildingBuildTime,
@@ -27,16 +29,17 @@
       x,
       y,
       level,
-      stored: type === 'gold_mine' || type === 'elixir_collector' ? 120 : 0,
+      stored: type === 'gold_mine' || type === 'elixir_collector' ? 180 : type === 'dark_drill' ? 40 : 0,
       upgradingUntil: null,
       upgradeDurationMs: 0,
     });
 
     return {
       nextId,
-      gold: 2500,
-      elixir: 2500,
-      gems: 999999999, // Infinite gems mode!
+      gold: 4000,
+      elixir: 4000,
+      dark: 600,
+      gems: 999999999,
       unlimitedGems: true,
       trophies: 0,
       campaignStars: {},
@@ -46,30 +49,43 @@
         giant: 1,
         goblin: 1,
         wizard: 1,
+        iron_king: 1,
       },
       army: {
         barbarian: 10,
         archer: 10,
-        giant: 0,
+        giant: 2,
         goblin: 0,
         wizard: 0,
       },
-      trainingQueue: [], // { type, finishAt, durationMs }
+      spells: {
+        lightning: 2,
+        heal: 1,
+        rage: 1,
+      },
+      trainingQueue: [],
       lastTick: Date.now(),
       buildings: [
         makeB('town_hall', 10, 10, 1),
+        makeB('clan_castle', 10, 14, 1),
+        makeB('hero_altar', 7, 13, 1),
         makeB('gold_mine', 6, 8, 1),
         makeB('elixir_collector', 15, 8, 1),
-        makeB('gold_storage', 6, 13, 1),
-        makeB('elixir_storage', 15, 13, 1),
-        makeB('army_camp', 9, 15, 1),
+        makeB('dark_drill', 14, 14, 1),
+        makeB('gold_storage', 6, 16, 1),
+        makeB('elixir_storage', 15, 16, 1),
+        makeB('army_camp', 10, 18, 1),
         makeB('barracks', 10, 6, 1),
-        makeB('cannon', 8, 11, 1),
-        makeB('archer_tower', 14, 11, 1),
-        makeB('gem_shrine', 13, 15, 1),
-        // Starter wall strip
+        makeB('spell_factory', 14, 5, 1),
+        makeB('cannon', 8, 10, 1),
+        makeB('archer_tower', 14, 10, 1),
+        makeB('builder_hut', 5, 5, 1),
+        makeB('gem_shrine', 17, 12, 1),
         makeB('wall', 8, 9, 1),
         makeB('wall', 9, 9, 1),
+        makeB('wall', 10, 9, 1),
+        makeB('wall', 11, 9, 1),
+        makeB('wall', 12, 9, 1),
         makeB('wall', 13, 9, 1),
         makeB('wall', 14, 9, 1),
       ],
@@ -84,9 +100,11 @@
       if (!parsed || !Array.isArray(parsed.buildings)) return createStarterVillage();
       parsed.gems = 999999999;
       parsed.unlimitedGems = true;
+      parsed.dark = typeof parsed.dark === 'number' ? parsed.dark : 600;
       parsed.campaignStars = parsed.campaignStars || {};
-      parsed.troopLevels = Object.assign({ barbarian: 1, archer: 1, giant: 1, goblin: 1, wizard: 1 }, parsed.troopLevels || {});
+      parsed.troopLevels = Object.assign({ barbarian: 1, archer: 1, giant: 1, goblin: 1, wizard: 1, iron_king: 1 }, parsed.troopLevels || {});
       parsed.army = Object.assign({ barbarian: 0, archer: 0, giant: 0, goblin: 0, wizard: 0 }, parsed.army || {});
+      parsed.spells = Object.assign({ lightning: 2, heal: 1, rage: 1 }, parsed.spells || {});
       parsed.trainingQueue = Array.isArray(parsed.trainingQueue) ? parsed.trainingQueue : [];
       return parsed;
     } catch {
@@ -95,10 +113,10 @@
   }
 
   const state = {
-    mode: 'home', // 'home' | 'battle'
+    mode: 'home',
     village: loadVillage(),
     selectedId: null,
-    placement: null, // { mode: 'new'|'move', type, buildingId?, gx, gy, valid, level }
+    placement: null,
     battle: null,
     particles: [],
     floatingTexts: [],
@@ -106,7 +124,6 @@
     saveTimer: 0,
   };
 
-  // Fix nextId if needed
   state.village.nextId = Math.max(
     state.village.nextId || 1,
     state.village.buildings.reduce((m, b) => Math.max(m, (b.id || 0) + 1), 1)
@@ -116,9 +133,7 @@
     try {
       state.village.lastTick = Date.now();
       localStorage.setItem(SAVE_KEY, JSON.stringify(state.village));
-    } catch {
-      // Ignore storage quota errors
-    }
+    } catch {}
   }
 
   function getTHLevel() {
@@ -135,25 +150,40 @@
   }
 
   function getStorageCaps() {
-    let goldCap = 4000;
-    let elixirCap = 4000;
+    let goldCap = 6000;
+    let elixirCap = 6000;
+    let darkCap = 1200;
     for (const b of state.village.buildings) {
       if (b.type === 'gold_storage') goldCap += BUILDINGS.gold_storage.storageCap[b.level] || 0;
       if (b.type === 'elixir_storage') elixirCap += BUILDINGS.elixir_storage.storageCap[b.level] || 0;
+      if (b.type === 'dark_storage') darkCap += BUILDINGS.dark_storage.storageCap[b.level] || 0;
       if (b.type === 'town_hall') {
-        goldCap += b.level * 2000;
-        elixirCap += b.level * 2000;
+        goldCap += b.level * 2500;
+        elixirCap += b.level * 2500;
+        darkCap += b.level * 400;
       }
     }
-    return { goldCap, elixirCap };
+    return { goldCap, elixirCap, darkCap };
   }
 
   function getArmyCapacity() {
     let cap = 0;
     for (const b of state.village.buildings) {
-      if (b.type === 'army_camp') cap += BUILDINGS.army_camp.armyCap[b.level] || 20;
+      if (b.type === 'army_camp') cap += BUILDINGS.army_camp.armyCap[b.level] || 24;
     }
-    return Math.max(20, cap);
+    return Math.max(24, cap);
+  }
+
+  function getSpellCapacity() {
+    let cap = 0;
+    for (const b of state.village.buildings) {
+      if (b.type === 'spell_factory') cap += BUILDINGS.spell_factory.spellCap[b.level] || 3;
+    }
+    return Math.max(4, cap);
+  }
+
+  function getSpellUsed() {
+    return SPELL_ORDER.reduce((sum, id) => sum + (state.village.spells[id] || 0), 0);
   }
 
   function getArmyUsed() {
@@ -161,9 +191,7 @@
     for (const id of TROOP_ORDER) {
       used += (state.village.army[id] || 0) * TROOPS[id].housing;
     }
-    for (const q of state.village.trainingQueue) {
-      used += TROOPS[q.type].housing;
-    }
+    for (const q of state.village.trainingQueue) used += TROOPS[q.type].housing;
     return used;
   }
 
@@ -185,8 +213,7 @@
       const ang = Math.random() * Math.PI * 2;
       const spd = (0.3 + Math.random() * 0.9) * speed;
       state.particles.push({
-        x,
-        y,
+        x, y,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd - 0.8,
         color,
@@ -203,25 +230,27 @@
     for (const b of state.village.buildings) {
       if (b.id === ignoreId) continue;
       const bs = BUILDINGS[b.type].size;
-      const overlap = gx < b.x + bs && gx + size > b.x && gy < b.y + bs && gy + size > b.y;
-      if (overlap) return false;
+      if (gx < b.x + bs && gx + size > b.x && gy < b.y + bs && gy + size > b.y) return false;
     }
     return true;
   }
 
-  function spendGems(amount) {
-    // Unlimited Gems! Always stays infinite/full.
+  function spendGems() {
     state.village.gems = 999999999;
     return true;
   }
 
   function fillResourceWithGems(res) {
-    const { goldCap, elixirCap } = getStorageCaps();
-    spendGems(10);
+    const { goldCap, elixirCap, darkCap } = getStorageCaps();
+    spendGems();
     if (res === 'gold') {
       state.village.gold = goldCap;
       SFX.gem();
       emit('toast', { text: `Gold filled to ${goldCap.toLocaleString()}! (Free ∞ Gems)`, type: 'gem' });
+    } else if (res === 'dark') {
+      state.village.dark = darkCap;
+      SFX.gem();
+      emit('toast', { text: `Dark Elixir filled to ${darkCap.toLocaleString()}! (Free ∞ Gems)`, type: 'gem' });
     } else {
       state.village.elixir = elixirCap;
       SFX.gem();
@@ -238,12 +267,10 @@
       return false;
     }
     const cost = getBuildingUpgradeCost(type, 1);
-    if (cost.resource === 'gold' && state.village.gold < cost.amount) {
-      // Friendly hint: can fill gold with unlimited gems
-      fillResourceWithGems('gold');
-    } else if (cost.resource === 'elixir' && state.village.elixir < cost.amount) {
-      fillResourceWithGems('elixir');
-    }
+    if (cost.resource === 'gold' && state.village.gold < cost.amount) fillResourceWithGems('gold');
+    else if (cost.resource === 'elixir' && state.village.elixir < cost.amount) fillResourceWithGems('elixir');
+    else if (cost.resource === 'dark' && state.village.dark < cost.amount) fillResourceWithGems('dark');
+
     state.selectedId = null;
     state.placement = {
       mode: 'new',
@@ -262,15 +289,7 @@
   function startMove(buildingId) {
     const b = state.village.buildings.find((x) => x.id === buildingId);
     if (!b) return;
-    state.placement = {
-      mode: 'move',
-      type: b.type,
-      buildingId: b.id,
-      level: b.level,
-      gx: b.x,
-      gy: b.y,
-      valid: true,
-    };
+    state.placement = { mode: 'move', type: b.type, buildingId: b.id, level: b.level, gx: b.x, gy: b.y, valid: true };
     state.selectedId = null;
     SFX.click();
     emit('placementChanged');
@@ -279,14 +298,12 @@
   function updatePlacementCursor(gx, gy) {
     if (!state.placement) return;
     const size = BUILDINGS[state.placement.type].size;
-    const clampedX = Math.max(0, Math.min(GRID_SIZE - size, gx));
-    const clampedY = Math.max(0, Math.min(GRID_SIZE - size, gy));
-    state.placement.gx = clampedX;
-    state.placement.gy = clampedY;
+    const cx = Math.max(0, Math.min(GRID_SIZE - size, gx));
+    const cy = Math.max(0, Math.min(GRID_SIZE - size, gy));
+    state.placement.gx = cx;
+    state.placement.gy = cy;
     state.placement.valid = canPlaceBuilding(
-      state.placement.type,
-      clampedX,
-      clampedY,
+      state.placement.type, cx, cy,
       state.placement.mode === 'move' ? state.placement.buildingId : null
     );
   }
@@ -300,8 +317,7 @@
     if (p.mode === 'move') {
       const b = state.village.buildings.find((x) => x.id === p.buildingId);
       if (b) {
-        b.x = p.gx;
-        b.y = p.gy;
+        b.x = p.gx; b.y = p.gy;
         SFX.place();
         spawnParticles(p.gx + BUILDINGS[b.type].size / 2, p.gy + BUILDINGS[b.type].size / 2, '#d9f99d', 8);
       }
@@ -312,9 +328,8 @@
       return true;
     }
 
-    // New building placement
     if (getBuildingCount(p.type) >= getBuildingLimit(p.type)) {
-      emit('toast', { text: `Maximum ${BUILDINGS[p.type].name}s placed for this TH level!`, type: 'error' });
+      emit('toast', { text: `Max ${BUILDINGS[p.type].name}s built for this TH!`, type: 'error' });
       state.placement = null;
       emit('placementChanged');
       return false;
@@ -326,10 +341,13 @@
     } else if (cost.resource === 'elixir') {
       if (state.village.elixir < cost.amount) fillResourceWithGems('elixir');
       state.village.elixir = Math.max(0, state.village.elixir - cost.amount);
+    } else if (cost.resource === 'dark') {
+      if (state.village.dark < cost.amount) fillResourceWithGems('dark');
+      state.village.dark = Math.max(0, state.village.dark - cost.amount);
     }
 
     const durSec = getBuildingBuildTime(p.type, 1);
-    const nb = {
+    state.village.buildings.push({
       id: state.village.nextId++,
       type: p.type,
       x: p.gx,
@@ -338,12 +356,11 @@
       stored: 0,
       upgradingUntil: durSec > 0 ? Date.now() + durSec * 1000 : null,
       upgradeDurationMs: durSec * 1000,
-    };
-    state.village.buildings.push(nb);
+    });
     SFX.place();
     const s = BUILDINGS[p.type].size;
     spawnParticles(p.gx + s / 2, p.gy + s / 2, '#fef08a', 10);
-    addFloatingText(p.gx + s / 2, p.gy, `+${BUILDINGS[p.type].name}`, '#ffffff', 13);
+    addFloatingText(p.gx + s / 2, p.gy, `+${BUILDINGS[p.type].name}`, '#fff', 13);
 
     if (p.type === 'wall' && multiPlace && getBuildingCount('wall') < getBuildingLimit('wall')) {
       p.valid = canPlaceBuilding('wall', p.gx, p.gy);
@@ -366,15 +383,11 @@
     const b = state.village.buildings.find((x) => x.id === buildingId);
     if (!b) return;
     const def = BUILDINGS[b.type];
-    if (b.level >= def.maxLevel) {
-      emit('toast', { text: `${def.name} is already max level!`, type: 'info' });
-      return;
-    }
+    if (b.level >= def.maxLevel) return;
     const targetLevel = b.level + 1;
-    const cost = getBuildingUpgradeCost(b.type, targetLevel);
 
     if (instantWithGems) {
-      spendGems(50);
+      spendGems();
       b.level = targetLevel;
       b.upgradingUntil = null;
       b.upgradeDurationMs = 0;
@@ -385,24 +398,31 @@
       addFloatingText(b.x + s / 2, b.y, `LV ${targetLevel}! 💎`, '#6ee7b7', 17, 1.3);
       emit('toast', { text: `${def.name} upgraded to Lv.${targetLevel} with Unlimited Gems!`, type: 'gem' });
     } else {
+      if (b.upgradingUntil) return;
+      const cost = getBuildingUpgradeCost(b.type, targetLevel);
       if (cost.resource === 'gold' && state.village.gold < cost.amount) {
-        emit('toast', { text: `Not enough Gold! Click + or use Instant Gem Upgrade.`, type: 'error' });
-        SFX.error();
-        return;
+        emit('toast', { text: `Need ${cost.amount.toLocaleString()} Gold! Click + or Instant 💎`, type: 'error' });
+        SFX.error(); return;
       }
       if (cost.resource === 'elixir' && state.village.elixir < cost.amount) {
-        emit('toast', { text: `Not enough Elixir! Click + or use Instant Gem Upgrade.`, type: 'error' });
-        SFX.error();
-        return;
+        emit('toast', { text: `Need ${cost.amount.toLocaleString()} Elixir! Click + or Instant 💎`, type: 'error' });
+        SFX.error(); return;
+      }
+      if (cost.resource === 'dark' && state.village.dark < cost.amount) {
+        emit('toast', { text: `Need ${cost.amount.toLocaleString()} Dark Elixir!`, type: 'error' });
+        SFX.error(); return;
       }
       if (cost.resource === 'gold') state.village.gold -= cost.amount;
       if (cost.resource === 'elixir') state.village.elixir -= cost.amount;
+      if (cost.resource === 'dark') state.village.dark -= cost.amount;
+
       const durSec = getBuildingBuildTime(b.type, targetLevel);
       if (durSec <= 0) {
         b.level = targetLevel;
         SFX.place();
         addFloatingText(b.x + def.size / 2, b.y, `LV ${targetLevel}!`, '#fde047', 15);
       } else {
+        b.pendingLevel = targetLevel;
         b.upgradingUntil = Date.now() + durSec * 1000;
         b.upgradeDurationMs = durSec * 1000;
         SFX.place();
@@ -415,21 +435,13 @@
   function finishBuildingWithGems(buildingId) {
     const b = state.village.buildings.find((x) => x.id === buildingId);
     if (!b || !b.upgradingUntil) return;
-    spendGems(20);
-    if (b.upgradingUntil > Date.now()) {
-      // If it was upgrading from an existing level (lvl >= 1) and duration > 0, check if lvl1 new build vs upgrade
-      // New builds start at lvl 1 and keep lvl 1; upgrades increment level on completion
-      if (b.pendingLevel) {
-        b.level = b.pendingLevel;
-        delete b.pendingLevel;
-      }
-      b.upgradingUntil = null;
-      b.upgradeDurationMs = 0;
-    }
+    spendGems();
+    if (b.pendingLevel) { b.level = b.pendingLevel; delete b.pendingLevel; }
+    b.upgradingUntil = null;
+    b.upgradeDurationMs = 0;
     SFX.gem();
-    const s = BUILDINGS[b.type].size;
-    spawnParticles(b.x + s / 2, b.y + s / 2, '#6ee7b7', 14);
-    addFloatingText(b.x + s / 2, b.y, 'DONE! 💎', '#6ee7b7', 16);
+    spawnParticles(b.x + BUILDINGS[b.type].size / 2, b.y + BUILDINGS[b.type].size / 2, '#6ee7b7', 14);
+    addFloatingText(b.x + BUILDINGS[b.type].size / 2, b.y, 'DONE! 💎', '#6ee7b7', 16);
     save();
     emit('stateChanged');
   }
@@ -441,10 +453,7 @@
       if (b.upgradingUntil && b.upgradingUntil > now) {
         b.upgradingUntil = null;
         b.upgradeDurationMs = 0;
-        if (b.pendingLevel) {
-          b.level = b.pendingLevel;
-          delete b.pendingLevel;
-        }
+        if (b.pendingLevel) { b.level = b.pendingLevel; delete b.pendingLevel; }
         did++;
         spawnParticles(b.x + BUILDINGS[b.type].size / 2, b.y + BUILDINGS[b.type].size / 2, '#6ee7b7', 10);
       }
@@ -457,80 +466,71 @@
       state.village.trainingQueue = [];
     }
     if (did === 0) {
-      emit('toast', { text: 'Everything is already complete! Try Instant Gem Upgrade on any building.', type: 'info' });
-      SFX.click();
+      emit('toast', { text: 'All timers complete! Use Gem Vault to Max All Base.', type: 'info' });
       return;
     }
-    spendGems(did * 10);
+    spendGems();
     SFX.gem();
-    emit('toast', { text: `Instant-finished ${did} task(s) with Unlimited Gems!`, type: 'gem' });
+    emit('toast', { text: `Instant-finished ${did} task(s) with ∞ Gems!`, type: 'gem' });
     save();
     emit('stateChanged');
   }
 
   function maxAllVillageWithGems() {
-    spendGems(9999);
+    spendGems();
     for (const b of state.village.buildings) {
       b.level = BUILDINGS[b.type].maxLevel;
       b.upgradingUntil = null;
       b.upgradeDurationMs = 0;
       delete b.pendingLevel;
     }
-    for (const id of TROOP_ORDER) {
+    for (const id of [...TROOP_ORDER, 'iron_king']) {
       state.village.troopLevels[id] = 5;
     }
-    const { goldCap, elixirCap } = getStorageCaps();
+    const { goldCap, elixirCap, darkCap } = getStorageCaps();
     state.village.gold = goldCap;
     state.village.elixir = elixirCap;
-    // Fill army with a fun balanced max squad
+    state.village.dark = darkCap;
     const cap = getArmyCapacity();
-    state.village.army = {
-      barbarian: 0,
-      archer: 0,
-      giant: 0,
-      goblin: 0,
-      wizard: 0,
-    };
+    state.village.army = { barbarian: 0, archer: 0, giant: 0, goblin: 0, wizard: 0 };
     state.village.trainingQueue = [];
-    const wizCount = Math.min(8, Math.floor((cap * 0.4) / TROOPS.wizard.housing));
-    const giantCount = Math.min(5, Math.floor((cap * 0.35) / TROOPS.giant.housing));
-    state.village.army.wizard = wizCount;
-    state.village.army.giant = giantCount;
-    const rem = Math.max(0, cap - wizCount * 4 - giantCount * 5);
+    const wiz = Math.min(8, Math.floor((cap * 0.4) / 4));
+    const gnt = Math.min(5, Math.floor((cap * 0.35) / 5));
+    state.village.army.wizard = wiz;
+    state.village.army.giant = gnt;
+    const rem = Math.max(0, cap - wiz * 4 - gnt * 5);
     state.village.army.archer = Math.floor(rem / 2);
     state.village.army.barbarian = rem - state.village.army.archer;
 
+    state.village.spells = { lightning: 2, heal: 2, rage: 2 };
     SFX.victory();
-    emit('toast', { text: 'Village, Troops & Storages MAXED with Unlimited Gems! 💎', type: 'gem' });
+    emit('toast', { text: 'Base, Iron King, Spells & Army MAXED! 👑💎', type: 'gem' });
     save();
     emit('stateChanged');
   }
 
   function collectBuilding(b) {
     if (!b || !b.stored || b.stored < 1) return 0;
-    const { goldCap, elixirCap } = getStorageCaps();
+    const { goldCap, elixirCap, darkCap } = getStorageCaps();
     const amount = Math.floor(b.stored);
     if (b.type === 'gold_mine') {
-      const gained = Math.min(amount, Math.max(0, goldCap - state.village.gold));
       state.village.gold = Math.min(goldCap, state.village.gold + amount);
-      b.stored = 0;
-      SFX.collectGold();
+      b.stored = 0; SFX.collectGold();
       addFloatingText(b.x + 1, b.y, `+${amount.toLocaleString()} 🪙`, '#fde047', 15);
       spawnParticles(b.x + 1, b.y + 0.5, '#fbbf24', 7);
-      emit('stateChanged');
-      return gained || amount;
-    }
-    if (b.type === 'elixir_collector') {
-      const gained = Math.min(amount, Math.max(0, elixirCap - state.village.elixir));
+    } else if (b.type === 'elixir_collector') {
       state.village.elixir = Math.min(elixirCap, state.village.elixir + amount);
-      b.stored = 0;
-      SFX.collectElixir();
+      b.stored = 0; SFX.collectElixir();
       addFloatingText(b.x + 1, b.y, `+${amount.toLocaleString()} 🧪`, '#f0abfc', 15);
       spawnParticles(b.x + 1, b.y + 0.5, '#e879f9', 7);
-      emit('stateChanged');
-      return gained || amount;
+    } else if (b.type === 'dark_drill') {
+      state.village.dark = Math.min(darkCap, state.village.dark + amount);
+      b.stored = 0; SFX.collectElixir();
+      addFloatingText(b.x + 1, b.y, `+${amount.toLocaleString()} 🛢️`, '#c084fc', 15);
+      spawnParticles(b.x + 1, b.y + 0.5, '#a855f7', 7);
     }
-    return 0;
+    emit('stateChanged');
+    return amount;
   }
 
   function collectAll() {
@@ -538,10 +538,7 @@
     for (const b of state.village.buildings) {
       if (b.stored >= 15) total += collectBuilding(b);
     }
-    if (total > 0) {
-      save();
-      emit('stateChanged');
-    }
+    if (total > 0) save();
     return total;
   }
 
@@ -559,18 +556,15 @@
     const def = TROOPS[type];
     if (!def) return;
     if (getMaxBarracksLevel() < def.unlockBarracks) {
-      emit('toast', { text: `Upgrade Barracks to Lv.${def.unlockBarracks} to unlock ${def.name}!`, type: 'error' });
-      SFX.error();
-      return;
+      emit('toast', { text: `Upgrade Barracks to Lv.${def.unlockBarracks} first!`, type: 'error' });
+      SFX.error(); return;
     }
-    const cap = getArmyCapacity();
-    if (getArmyUsed() + def.housing > cap) {
-      emit('toast', { text: 'Army Camp is full! Upgrade or build another Army Camp.', type: 'error' });
-      SFX.error();
-      return;
+    if (getArmyUsed() + def.housing > getArmyCapacity()) {
+      emit('toast', { text: 'Army Camp is full!', type: 'error' });
+      SFX.error(); return;
     }
     if (instantWithGems) {
-      spendGems(5);
+      spendGems();
       state.village.army[type] = (state.village.army[type] || 0) + 1;
       SFX.gem();
     } else {
@@ -579,11 +573,7 @@
       const lastEnd = state.village.trainingQueue.length > 0
         ? state.village.trainingQueue[state.village.trainingQueue.length - 1].finishAt
         : Date.now();
-      state.village.trainingQueue.push({
-        type,
-        durationMs: def.trainTime * 1000,
-        finishAt: lastEnd + def.trainTime * 1000,
-      });
+      state.village.trainingQueue.push({ type, durationMs: def.trainTime * 1000, finishAt: lastEnd + def.trainTime * 1000 });
       SFX.click();
     }
     save();
@@ -592,21 +582,25 @@
 
   function fillArmyWithGems(type) {
     const def = TROOPS[type];
-    if (getMaxBarracksLevel() < def.unlockBarracks) {
-      emit('toast', { text: `Upgrade Barracks to Lv.${def.unlockBarracks} first!`, type: 'error' });
-      return;
-    }
-    const cap = getArmyCapacity();
-    const room = cap - getArmyUsed();
+    const room = getArmyCapacity() - getArmyUsed();
     const qty = Math.floor(room / def.housing);
-    if (qty <= 0) {
-      emit('toast', { text: 'Army Camp is full!', type: 'info' });
-      return;
-    }
-    spendGems(qty * 5);
+    if (qty <= 0) return emit('toast', { text: 'Army Camp is full!', type: 'info' });
+    spendGems();
     state.village.army[type] = (state.village.army[type] || 0) + qty;
     SFX.gem();
     emit('toast', { text: `Instant-trained ${qty}× ${def.name}!`, type: 'gem' });
+    save();
+    emit('stateChanged');
+  }
+
+  function brewSpell(type) {
+    if (getSpellUsed() >= getSpellCapacity()) {
+      return emit('toast', { text: 'Spell Factory is full! Upgrade it for more slots.', type: 'info' });
+    }
+    spendGems();
+    state.village.spells[type] = (state.village.spells[type] || 0) + 1;
+    SFX.gem();
+    emit('toast', { text: `Instant-brewed ${SPELLS[type].name} Spell!`, type: 'gem' });
     save();
     emit('stateChanged');
   }
@@ -622,10 +616,10 @@
   function upgradeTroop(type) {
     const cur = state.village.troopLevels[type] || 1;
     if (cur >= 5) return;
-    spendGems(80);
+    spendGems();
     state.village.troopLevels[type] = cur + 1;
     SFX.gem();
-    emit('toast', { text: `${TROOPS[type].name} upgraded to Lv.${cur + 1} with Unlimited Gems!`, type: 'gem' });
+    emit('toast', { text: `${TROOPS[type].name} upgraded to Lv.${cur + 1}! 💎`, type: 'gem' });
     save();
     emit('stateChanged');
   }
@@ -634,6 +628,7 @@
   function startBattle(baseData) {
     const totalTroops = TROOP_ORDER.reduce((s, id) => s + (state.village.army[id] || 0), 0);
     if (totalTroops <= 0) {
+      // Auto-help user enjoy instantly? No, remind clearly
       emit('toast', { text: 'Train troops in Army first before attacking!', type: 'error' });
       SFX.error();
       return false;
@@ -642,20 +637,20 @@
     const buildings = baseData.buildings.map((b, idx) => ({
       id: idx + 1,
       type: b.type,
-      x: b.x,
-      y: b.y,
+      x: b.x, y: b.y,
       level: b.level,
       hp: getBuildingMaxHp(b.type, b.level),
       maxHp: getBuildingMaxHp(b.type, b.level),
       destroyed: false,
       hitFlash: 0,
-      cooldown: Math.random() * 0.6,
+      cooldown: Math.random() * 0.5,
       aimAngle: 0,
     }));
 
     const counts = {};
     for (const id of TROOP_ORDER) counts[id] = state.village.army[id] || 0;
-    const firstAvail = TROOP_ORDER.find((id) => counts[id] > 0) || 'barbarian';
+    const spells = {};
+    for (const id of SPELL_ORDER) spells[id] = state.village.spells[id] || 0;
 
     state.mode = 'battle';
     state.selectedId = null;
@@ -667,8 +662,14 @@
       buildings,
       units: [],
       projectiles: [],
+      spellsActive: [],
+      bolts: [],
       remainingTroops: counts,
-      selectedTroop: firstAvail,
+      remainingSpells: spells,
+      heroAvailable: true,
+      heroDeployed: false,
+      heroAbilityUsed: false,
+      selectedCard: 'troop:' + (TROOP_ORDER.find((id) => counts[id] > 0) || 'barbarian'),
       timeLeft: 180,
       speed: 1,
       nextUnitId: 1,
@@ -679,8 +680,8 @@
       startedCombat: false,
       lootGold: baseData.rewardGold,
       lootElixir: baseData.rewardElixir,
+      lootDark: baseData.rewardDark || 0,
     };
-
     SFX.click();
     emit('modeChanged', 'battle');
     emit('stateChanged');
@@ -693,52 +694,134 @@
     for (const b of state.battle.buildings) {
       if (b.destroyed) continue;
       const s = BUILDINGS[b.type].size;
-      const m = 1;
-      if (wx >= b.x - m && wx <= b.x + s + m && wy >= b.y - m && wy <= b.y + s + m) {
-        return false;
-      }
+      if (wx >= b.x - 1 && wx <= b.x + s + 1 && wy >= b.y - 1 && wy <= b.y + s + 1) return false;
     }
     return true;
   }
 
-  function deployTroop(wx, wy) {
+  function castSpell(type, wx, wy) {
+    const bt = state.battle;
+    if (!bt || bt.ended || (bt.remainingSpells[type] || 0) <= 0) return false;
+    const def = SPELLS[type];
+    bt.remainingSpells[type]--;
+    bt.startedCombat = true;
+
+    if (type === 'lightning') {
+      SFX.thunder();
+      state.shake = Math.min(12, state.shake + 10);
+      bt.bolts.push({ x: wx, y: wy, life: 0.35 });
+      spawnParticles(wx, wy, '#7dd3fc', 20, 4.0);
+      for (const b of bt.buildings) {
+        if (b.destroyed) continue;
+        const s = BUILDINGS[b.type].size;
+        if (Math.hypot(b.x + s / 2 - wx, b.y + s / 2 - wy) <= def.radius + s * 0.35) {
+          damageBuilding(b, def.damage);
+        }
+      }
+      addFloatingText(wx, wy - 0.5, 'ZAP! ⚡', '#7dd3fc', 18);
+    } else if (type === 'heal') {
+      SFX.heal();
+      bt.spellsActive.push({ type: 'heal', x: wx, y: wy, radius: def.radius, life: def.duration, healPerSec: def.healPerSec });
+      addFloatingText(wx, wy - 0.5, 'HEAL! 💛', '#fde047', 16);
+    } else if (type === 'rage') {
+      SFX.rage();
+      bt.spellsActive.push({ type: 'rage', x: wx, y: wy, radius: def.radius, life: def.duration, speedMult: def.speedMult, dmgMult: def.dmgMult });
+      addFloatingText(wx, wy - 0.5, 'RAGE! 💜', '#e879f9', 16);
+    }
+    emit('battleTroopsChanged');
+    return true;
+  }
+
+  function activateHeroAbility() {
+    const bt = state.battle;
+    if (!bt || bt.ended || !bt.heroDeployed || bt.heroAbilityUsed) return;
+    const king = bt.units.find((u) => u.type === 'iron_king');
+    if (!king) return;
+    bt.heroAbilityUsed = true;
+    SFX.rage();
+    state.shake = 7;
+    king.hp = Math.min(king.maxHp, king.hp + king.maxHp * 0.45);
+    king.raged = 8;
+    spawnParticles(king.x, king.y, '#facc15', 22, 3.8);
+    addFloatingText(king.x, king.y - 1, 'IRON FIST! 👑', '#fde047', 18, 1.4);
+    // Summon 4 angry royal Barbarians!
+    const bStats = getTroopStats('barbarian', state.village.troopLevels.barbarian || 1);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      bt.units.push({
+        id: bt.nextUnitId++,
+        type: 'barbarian',
+        x: king.x + Math.cos(a) * 0.7,
+        y: king.y + Math.sin(a) * 0.7,
+        hp: bStats.hp,
+        maxHp: bStats.hp,
+        dmg: bStats.dmgPerHit,
+        cooldown: 0,
+        moving: true,
+        hitFlash: 0,
+        raged: 6,
+      });
+    }
+    emit('battleTroopsChanged');
+  }
+
+  function deployCard(wx, wy) {
     const bt = state.battle;
     if (!bt || bt.ended) return false;
-    let type = bt.selectedTroop;
+    const card = bt.selectedCard || '';
+    if (card.startsWith('spell:')) {
+      return castSpell(card.slice(6), wx, wy);
+    }
+    if (card === 'hero:iron_king') {
+      if (!bt.heroAvailable || bt.heroDeployed) return false;
+      if (!canDeployAt(wx, wy)) {
+        SFX.error(); addFloatingText(wx, wy, 'Blocked!', '#f87171', 12, 0.7); return false;
+      }
+      const lvl = state.village.troopLevels.iron_king || 1;
+      const stats = getTroopStats('iron_king', lvl);
+      bt.heroDeployed = true;
+      bt.startedCombat = true;
+      bt.units.push({
+        id: bt.nextUnitId++,
+        type: 'iron_king',
+        level: lvl,
+        x: wx, y: wy,
+        hp: stats.hp, maxHp: stats.hp, dmg: stats.dmgPerHit,
+        cooldown: 0, moving: true, hitFlash: 0, raged: 0,
+      });
+      SFX.victory();
+      spawnParticles(wx, wy, '#facc15', 16, 3.2);
+      addFloatingText(wx, wy - 0.6, 'IRON KING! 👑', '#fde047', 16);
+      emit('battleTroopsChanged');
+      return true;
+    }
+
+    let type = card.startsWith('troop:') ? card.slice(6) : null;
     if (!type || bt.remainingTroops[type] <= 0) {
       const next = TROOP_ORDER.find((id) => bt.remainingTroops[id] > 0);
       if (!next) return false;
       type = next;
-      bt.selectedTroop = next;
+      bt.selectedCard = 'troop:' + next;
     }
     if (!canDeployAt(wx, wy)) {
-      SFX.error();
-      addFloatingText(wx, wy, 'Blocked!', '#f87171', 12, 0.7);
-      return false;
+      SFX.error(); addFloatingText(wx, wy, 'Blocked!', '#f87171', 12, 0.7); return false;
     }
-
     const lvl = state.village.troopLevels[type] || 1;
     const stats = getTroopStats(type, lvl);
     bt.remainingTroops[type]--;
     bt.startedCombat = true;
     bt.units.push({
       id: bt.nextUnitId++,
-      type,
-      level: lvl,
-      x: wx,
-      y: wy,
-      hp: stats.hp,
-      maxHp: stats.hp,
-      dmg: stats.dmgPerHit,
-      cooldown: 0,
-      moving: true,
-      hitFlash: 0,
+      type, level: lvl,
+      x: wx, y: wy,
+      hp: stats.hp, maxHp: stats.hp, dmg: stats.dmgPerHit,
+      cooldown: 0, moving: true, hitFlash: 0, raged: 0,
     });
     SFX.deploy();
-    spawnParticles(wx, wy, TROOPS[type].color, 6, 1.8);
+    spawnParticles(wx, wy, TROOPS[type].color, 5, 1.7);
     if (bt.remainingTroops[type] <= 0) {
       const next = TROOP_ORDER.find((id) => bt.remainingTroops[id] > 0);
-      if (next) bt.selectedTroop = next;
+      if (next) bt.selectedCard = 'troop:' + next;
     }
     emit('battleTroopsChanged');
     return true;
@@ -746,31 +829,21 @@
 
   function findTargetBuilding(unit, buildings) {
     const def = TROOPS[unit.type];
-    const aliveNonWall = buildings.filter((b) => !b.destroyed && b.type !== 'wall');
-    if (aliveNonWall.length === 0) return null;
-
-    let pool = aliveNonWall;
+    const alive = buildings.filter((b) => !b.destroyed && b.type !== 'wall');
+    if (alive.length === 0) return null;
+    let pool = alive;
     if (def.targetPref === 'defense') {
-      const defs = aliveNonWall.filter((b) => BUILDINGS[b.type].category === 'defense');
-      if (defs.length > 0) pool = defs;
+      const d = alive.filter((b) => BUILDINGS[b.type].category === 'defense');
+      if (d.length > 0) pool = d;
     } else if (def.targetPref === 'resource') {
-      const res = aliveNonWall.filter((b) =>
-        ['gold_mine', 'elixir_collector', 'gold_storage', 'elixir_storage', 'town_hall'].includes(b.type)
-      );
-      if (res.length > 0) pool = res;
+      const r = alive.filter((b) => ['gold_mine', 'elixir_collector', 'dark_drill', 'gold_storage', 'elixir_storage', 'dark_storage', 'town_hall'].includes(b.type));
+      if (r.length > 0) pool = r;
     }
-
-    let best = null;
-    let bestDist = Infinity;
+    let best = null, bestD = Infinity;
     for (const b of pool) {
       const s = BUILDINGS[b.type].size;
-      const cx = b.x + s / 2;
-      const cy = b.y + s / 2;
-      const d = Math.hypot(cx - unit.x, cy - unit.y);
-      if (d < bestDist) {
-        bestDist = d;
-        best = b;
-      }
+      const d = Math.hypot(b.x + s / 2 - unit.x, b.y + s / 2 - unit.y);
+      if (d < bestD) { bestD = d; best = b; }
     }
     return best;
   }
@@ -780,13 +853,11 @@
     b.hp -= dmg;
     b.hitFlash = 1;
     if (b.hp <= 0) {
-      b.hp = 0;
-      b.destroyed = true;
+      b.hp = 0; b.destroyed = true;
       const s = BUILDINGS[b.type].size;
-      const cx = b.x + s / 2;
-      const cy = b.y + s / 2;
+      const cx = b.x + s / 2, cy = b.y + s / 2;
       SFX.destroy();
-      state.shake = Math.min(10, state.shake + (b.type === 'town_hall' ? 9 : 4));
+      state.shake = Math.min(11, state.shake + (b.type === 'town_hall' ? 10 : 4));
       spawnParticles(cx, cy, b.type === 'town_hall' ? '#fbbf24' : '#a8a29e', b.type === 'town_hall' ? 24 : 12, 3.6);
       if (b.type === 'town_hall') {
         state.battle.thDestroyed = true;
@@ -807,9 +878,7 @@
     if (bt.thDestroyed) stars++;
     if (bt.destruction >= 100) stars = 3;
     bt.stars = stars;
-    if (bt.destruction >= 100 && !bt.ended) {
-      finishBattle();
-    }
+    if (bt.destruction >= 100 && !bt.ended) finishBattle();
   }
 
   function finishBattle() {
@@ -818,14 +887,16 @@
     bt.ended = true;
     recalcDestruction();
 
-    const lootFactor = bt.destruction / 100;
-    const gainedGold = Math.round(bt.lootGold * Math.max(bt.stars > 0 ? 0.55 : lootFactor, lootFactor));
-    const gainedElixir = Math.round(bt.lootElixir * Math.max(bt.stars > 0 ? 0.55 : lootFactor, lootFactor));
+    const lf = Math.max(bt.stars > 0 ? 0.55 : bt.destruction / 100, bt.destruction / 100);
+    const gainedGold = Math.round(bt.lootGold * lf);
+    const gainedElixir = Math.round(bt.lootElixir * lf);
+    const gainedDark = Math.round(bt.lootDark * lf);
     const trophyDelta = bt.stars > 0 ? Math.round((bt.base.trophies * bt.stars) / 3) : 0;
 
-    const { goldCap, elixirCap } = getStorageCaps();
+    const { goldCap, elixirCap, darkCap } = getStorageCaps();
     state.village.gold = Math.min(goldCap, state.village.gold + gainedGold);
     state.village.elixir = Math.min(elixirCap, state.village.elixir + gainedElixir);
+    state.village.dark = Math.min(darkCap, state.village.dark + gainedDark);
     state.village.trophies += trophyDelta;
 
     if (!bt.base.isRandom) {
@@ -833,20 +904,14 @@
       if (bt.stars > prev) state.village.campaignStars[bt.base.id] = bt.stars;
     }
 
-    // Consume deployed troops? Since unlimited gems mode is fun, keep remaining + optional refill button!
-    for (const id of TROOP_ORDER) {
-      state.village.army[id] = bt.remainingTroops[id] || 0;
-    }
+    for (const id of TROOP_ORDER) state.village.army[id] = bt.remainingTroops[id] || 0;
+    for (const id of SPELL_ORDER) state.village.spells[id] = bt.remainingSpells[id] || 0;
 
     if (bt.stars > 0) SFX.victory();
     save();
     emit('battleEnded', {
-      baseName: bt.base.name,
-      stars: bt.stars,
-      destruction: bt.destruction,
-      gold: gainedGold,
-      elixir: gainedElixir,
-      trophies: trophyDelta,
+      baseName: bt.base.name, stars: bt.stars, destruction: bt.destruction,
+      gold: gainedGold, elixir: gainedElixir, dark: gainedDark, trophies: trophyDelta,
     });
     emit('stateChanged');
   }
@@ -867,54 +932,64 @@
 
     if (bt.startedCombat) {
       bt.timeLeft = Math.max(0, bt.timeLeft - dt);
-      if (bt.timeLeft <= 0) {
-        finishBattle();
-        return;
-      }
+      if (bt.timeLeft <= 0) return finishBattle();
     }
 
-    // Update buildings hitFlash & defense firing
+    // Active lightning bolt fade
+    for (let i = bt.bolts.length - 1; i >= 0; i--) {
+      bt.bolts[i].life -= dt;
+      if (bt.bolts[i].life <= 0) bt.bolts.splice(i, 1);
+    }
+
+    // Active spell rings (Heal & Rage)
+    for (let i = bt.spellsActive.length - 1; i >= 0; i--) {
+      const sp = bt.spellsActive[i];
+      sp.life -= dt;
+      for (const u of bt.units) {
+        if (Math.hypot(u.x - sp.x, u.y - sp.y) <= sp.radius) {
+          if (sp.type === 'heal') u.hp = Math.min(u.maxHp, u.hp + sp.healPerSec * dt);
+          if (sp.type === 'rage') u.raged = Math.max(u.raged || 0, 0.35);
+        }
+      }
+      if (sp.life <= 0) bt.spellsActive.splice(i, 1);
+    }
+
+    // Clear instant beams each tick before re-adding
+    for (let i = bt.projectiles.length - 1; i >= 0; i--) {
+      if (bt.projectiles[i].kind === 'beam') bt.projectiles.splice(i, 1);
+    }
+
+    // Defenses fire
     for (const b of bt.buildings) {
       if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt * 4);
       if (b.destroyed) continue;
       const def = BUILDINGS[b.type];
       if (def.category !== 'defense' || !def.range) continue;
-
       b.cooldown -= dt;
-      if (b.cooldown <= 0 && bt.units.length > 0) {
-        const cx = b.x + def.size / 2;
-        const cy = b.y + def.size / 2;
-        let target = null;
-        let minD = def.range;
-        const minR = def.minRange || 0;
-        for (const u of bt.units) {
-          const d = Math.hypot(u.x - cx, u.y - cy);
-          if (d >= minR && d <= minD) {
-            minD = d;
-            target = u;
-          }
-        }
-        if (target) {
-          b.aimAngle = Math.atan2(target.y - cy, target.x - cx);
-          b.cooldown = def.fireRate;
-          const dmg = def.damage[b.level] || def.damage[1];
-          const speed = def.projectile === 'mortar' ? 5.2 : def.projectile === 'arrow' ? 14 : def.projectile === 'arcane' ? 8.5 : 10.5;
-          const travelTime = Math.max(0.12, Math.hypot(target.x - cx, target.y - cy) / speed);
+      const cx = b.x + def.size / 2, cy = b.y + def.size / 2;
+      let target = null, minD = def.range;
+      for (const u of bt.units) {
+        const d = Math.hypot(u.x - cx, u.y - cy);
+        if (d >= (def.minRange || 0) && d <= minD) { minD = d; target = u; }
+      }
+      if (!target) continue;
+      b.aimAngle = Math.atan2(target.y - cy, target.x - cx);
+      if (def.projectile === 'beam') {
+        bt.projectiles.push({ kind: 'beam', sx: cx, sy: cy, tx: target.x, ty: target.y });
+      }
+      if (b.cooldown <= 0) {
+        b.cooldown = def.fireRate;
+        const dmg = def.damage[b.level] || def.damage[1];
+        if (def.projectile === 'beam') {
+          target.hp -= dmg; target.hitFlash = 1;
+        } else {
+          const spd = def.projectile === 'mortar' ? 5.2 : def.projectile === 'arrow' ? 14 : def.projectile === 'arcane' ? 8.5 : 10.5;
           bt.projectiles.push({
-            from: 'enemy',
-            kind: def.projectile,
-            sx: cx,
-            sy: cy,
-            x: cx,
-            y: cy,
-            tx: target.x,
-            ty: target.y,
-            t: 0,
-            duration: travelTime,
+            from: 'enemy', kind: def.projectile,
+            sx: cx, sy: cy, x: cx, y: cy, tx: target.x, ty: target.y,
+            t: 0, duration: Math.max(0.12, minD / spd),
             arcHeight: def.projectile === 'mortar' ? 2.6 : def.projectile === 'arrow' ? 0.5 : 0.2,
-            dmg,
-            splash: def.splash || 0,
-            targetUnitId: target.id,
+            dmg, splash: def.splash || 0, targetUnitId: target.id,
           });
           if (def.projectile === 'cannonball') SFX.cannon();
           else if (def.projectile === 'arrow') SFX.arrow();
@@ -924,53 +999,42 @@
       }
     }
 
-    // Update units
+    // Units act
     for (const u of bt.units) {
       if (u.hitFlash > 0) u.hitFlash = Math.max(0, u.hitFlash - dt * 4);
+      if (u.raged > 0) u.raged = Math.max(0, u.raged - dt);
       u.cooldown = Math.max(0, u.cooldown - dt);
 
       const target = findTargetBuilding(u, bt.buildings);
-      if (!target) {
-        u.moving = false;
-        continue;
-      }
+      if (!target) { u.moving = false; continue; }
 
       const def = TROOPS[u.type];
       const ts = BUILDINGS[target.type].size;
-      const tcx = target.x + ts / 2;
-      const tcy = target.y + ts / 2;
-      const dx = tcx - u.x;
-      const dy = tcy - u.y;
+      const tcx = target.x + ts / 2, tcy = target.y + ts / 2;
       const distEdge = Math.hypot(
         Math.max(target.x - u.x, 0, u.x - (target.x + ts)),
         Math.max(target.y - u.y, 0, u.y - (target.y + ts))
       );
 
+      const spdMult = u.raged > 0 ? 1.65 : 1;
+      const dmgMult = u.raged > 0 ? 1.85 : 1;
+
       if (distEdge <= def.range) {
         u.moving = false;
         if (u.cooldown <= 0) {
-          u.cooldown = def.attackRate;
-          let hitDmg = u.dmg;
-          if (def.resourceBonus && ['gold_mine', 'elixir_collector', 'gold_storage', 'elixir_storage'].includes(target.type)) {
+          u.cooldown = def.attackRate / spdMult;
+          let hitDmg = u.dmg * dmgMult;
+          if (def.resourceBonus && ['gold_mine', 'elixir_collector', 'dark_drill', 'gold_storage', 'elixir_storage', 'dark_storage'].includes(target.type)) {
             hitDmg *= def.resourceBonus;
           }
           if (def.projectile) {
             const spd = def.projectile === 'arrow' ? 12 : 8;
             bt.projectiles.push({
-              from: 'ally',
-              kind: def.projectile,
-              sx: u.x,
-              sy: u.y,
-              x: u.x,
-              y: u.y,
-              tx: tcx,
-              ty: tcy,
-              t: 0,
-              duration: Math.max(0.12, Math.hypot(dx, dy) / spd),
+              from: 'ally', kind: def.projectile,
+              sx: u.x, sy: u.y, x: u.x, y: u.y, tx: tcx, ty: tcy,
+              t: 0, duration: Math.max(0.12, Math.hypot(tcx - u.x, tcy - u.y) / spd),
               arcHeight: def.projectile === 'arrow' ? 0.35 : 0.25,
-              dmg: hitDmg,
-              splash: def.splash || 0,
-              targetBuildingId: target.id,
+              dmg: hitDmg, splash: def.splash || 0, targetBuildingId: target.id,
             });
           } else {
             damageBuilding(target, hitDmg);
@@ -979,25 +1043,21 @@
         }
       } else {
         u.moving = true;
+        const dx = tcx - u.x, dy = tcy - u.y;
         const dist = Math.hypot(dx, dy) || 1;
-        const step = Math.min(dist, def.speed * dt);
+        const step = Math.min(dist, def.speed * spdMult * dt);
         const nx = u.x + (dx / dist) * step;
         const ny = u.y + (dy / dist) * step;
-
-        // Check if blocked by a wall
-        const blockingWall = bt.buildings.find(
-          (b) => !b.destroyed && b.type === 'wall' && nx >= b.x - 0.15 && nx <= b.x + 1.15 && ny >= b.y - 0.15 && ny <= b.y + 1.15
-        );
-        if (blockingWall && !def.projectile) {
+        const wall = bt.buildings.find((b) => !b.destroyed && b.type === 'wall' && nx >= b.x - 0.15 && nx <= b.x + 1.15 && ny >= b.y - 0.15 && ny <= b.y + 1.15);
+        if (wall && !def.projectile) {
           u.moving = false;
           if (u.cooldown <= 0) {
-            u.cooldown = def.attackRate;
-            damageBuilding(blockingWall, u.dmg);
-            spawnParticles(blockingWall.x + 0.5, blockingWall.y + 0.5, '#d6d3d1', 3, 1.3);
+            u.cooldown = def.attackRate / spdMult;
+            damageBuilding(wall, u.dmg * dmgMult);
+            spawnParticles(wall.x + 0.5, wall.y + 0.5, '#d6d3d1', 3, 1.3);
           }
         } else {
-          u.x = nx;
-          u.y = ny;
+          u.x = nx; u.y = ny;
         }
       }
     }
@@ -1005,28 +1065,21 @@
     // Update projectiles
     for (let i = bt.projectiles.length - 1; i >= 0; i--) {
       const pr = bt.projectiles[i];
+      if (pr.kind === 'beam') continue;
       pr.t += dt / pr.duration;
-      const clampedT = Math.min(1, pr.t);
-      pr.x = pr.sx + (pr.tx - pr.sx) * clampedT;
-      pr.y = pr.sy + (pr.ty - pr.sy) * clampedT;
-
+      const cT = Math.min(1, pr.t);
+      pr.x = pr.sx + (pr.tx - pr.sx) * cT;
+      pr.y = pr.sy + (pr.ty - pr.sy) * cT;
       if (pr.t >= 1) {
         if (pr.from === 'enemy') {
           if (pr.splash > 0) {
             for (const u of bt.units) {
-              if (Math.hypot(u.x - pr.tx, u.y - pr.ty) <= pr.splash) {
-                u.hp -= pr.dmg;
-                u.hitFlash = 1;
-              }
+              if (Math.hypot(u.x - pr.tx, u.y - pr.ty) <= pr.splash) { u.hp -= pr.dmg; u.hitFlash = 1; }
             }
-            spawnParticles(pr.tx, pr.ty, pr.kind === 'arcane' ? '#e879f9' : '#fb923c', 12, 3.0);
+            spawnParticles(pr.tx, pr.ty, pr.kind === 'arcane' ? '#e879f9' : '#fb923c', 10, 2.8);
           } else {
             const u = bt.units.find((x) => x.id === pr.targetUnitId);
-            if (u && Math.hypot(u.x - pr.tx, u.y - pr.ty) < 1.5) {
-              u.hp -= pr.dmg;
-              u.hitFlash = 1;
-            }
-            spawnParticles(pr.tx, pr.ty, '#e2e8f0', 4, 1.5);
+            if (u && Math.hypot(u.x - pr.tx, u.y - pr.ty) < 1.5) { u.hp -= pr.dmg; u.hitFlash = 1; }
           }
         } else {
           const b = bt.buildings.find((x) => x.id === pr.targetBuildingId);
@@ -1034,20 +1087,15 @@
             for (const ob of bt.buildings) {
               if (ob.destroyed) continue;
               const s = BUILDINGS[ob.type].size;
-              if (Math.hypot(ob.x + s / 2 - pr.tx, ob.y + s / 2 - pr.ty) <= pr.splash + s * 0.4) {
-                damageBuilding(ob, pr.dmg);
-              }
+              if (Math.hypot(ob.x + s / 2 - pr.tx, ob.y + s / 2 - pr.ty) <= pr.splash + s * 0.4) damageBuilding(ob, pr.dmg);
             }
-            spawnParticles(pr.tx, pr.ty, '#f0abfc', 10, 2.8);
-          } else if (b) {
-            damageBuilding(b, pr.dmg);
-          }
+            spawnParticles(pr.tx, pr.ty, '#f0abfc', 10, 2.6);
+          } else if (b) damageBuilding(b, pr.dmg);
         }
         bt.projectiles.splice(i, 1);
       }
     }
 
-    // Remove dead units
     for (let i = bt.units.length - 1; i >= 0; i--) {
       if (bt.units[i].hp <= 0) {
         spawnParticles(bt.units[i].x, bt.units[i].y, TROOPS[bt.units[i].type].color, 8, 2.0);
@@ -1055,82 +1103,52 @@
       }
     }
 
-    // Auto-end if all troops deployed and all dead
-    const anyLeftToDeploy = TROOP_ORDER.some((id) => bt.remainingTroops[id] > 0);
-    if (bt.startedCombat && !anyLeftToDeploy && bt.units.length === 0 && !bt.ended) {
-      finishBattle();
-    }
+    const anyTroopsLeft = TROOP_ORDER.some((id) => bt.remainingTroops[id] > 0) || (bt.heroAvailable && !bt.heroDeployed);
+    if (bt.startedCombat && !anyTroopsLeft && bt.units.length === 0 && !bt.ended) finishBattle();
   }
 
   function update(dt) {
     const now = Date.now();
-    // Always keep gems infinite
     state.village.gems = 999999999;
 
-    // Home ticks
     if (state.mode === 'home') {
       let dirty = false;
       for (const b of state.village.buildings) {
         if (b.upgradingUntil && b.upgradingUntil <= now) {
-          b.upgradingUntil = null;
-          b.upgradeDurationMs = 0;
-          if (b.pendingLevel) {
-            b.level = b.pendingLevel;
-            delete b.pendingLevel;
-          }
+          b.upgradingUntil = null; b.upgradeDurationMs = 0;
+          if (b.pendingLevel) { b.level = b.pendingLevel; delete b.pendingLevel; }
           spawnParticles(b.x + BUILDINGS[b.type].size / 2, b.y + BUILDINGS[b.type].size / 2, '#fde047', 12);
           dirty = true;
         }
         const def = BUILDINGS[b.type];
-        if ((b.type === 'gold_mine' || b.type === 'elixir_collector') && !b.upgradingUntil) {
+        if ((b.type === 'gold_mine' || b.type === 'elixir_collector' || b.type === 'dark_drill') && !b.upgradingUntil) {
           const perSec = (def.prodPerHour[b.level] || 1200) / 3600;
-          const cap = def.cap[b.level] || 2500;
-          b.stored = Math.min(cap, (b.stored || 0) + perSec * dt * 3); // brisk 3x live feel
+          b.stored = Math.min(def.cap[b.level] || 2500, (b.stored || 0) + perSec * dt * 3);
         }
       }
-
-      // Training queue completion
       while (state.village.trainingQueue.length > 0 && state.village.trainingQueue[0].finishAt <= now) {
         const done = state.village.trainingQueue.shift();
         state.village.army[done.type] = (state.village.army[done.type] || 0) + 1;
         dirty = true;
       }
-
-      if (dirty) {
-        save();
-        emit('stateChanged');
-      }
+      if (dirty) { save(); emit('stateChanged'); }
     } else if (state.mode === 'battle') {
       stepBattle(dt);
     }
 
-    // Particles
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const p = state.particles[i];
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy += 4.5 * dt;
-      p.life -= dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 4.5 * dt; p.life -= dt;
       if (p.life <= 0) state.particles.splice(i, 1);
     }
-
-    // Floating texts
     for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
       const ft = state.floatingTexts[i];
-      ft.y -= 1.0 * dt;
-      ft.life -= dt;
+      ft.y -= 0.9 * dt; ft.life -= dt;
       if (ft.life <= 0) state.floatingTexts.splice(i, 1);
     }
-
-    // Shake decay
     state.shake = Math.max(0, state.shake - dt * 22);
-
-    // Periodic save
     state.saveTimer += dt;
-    if (state.saveTimer > 8) {
-      state.saveTimer = 0;
-      save();
-    }
+    if (state.saveTimer > 8) { state.saveTimer = 0; save(); }
   }
 
   function resetVillage() {
@@ -1142,44 +1160,7 @@
     save();
     emit('modeChanged', 'home');
     emit('stateChanged');
-    emit('toast', { text: 'Fresh village created with Unlimited Gems!', type: 'info' });
-  }
-
-  // Upgrade with timer needs pendingLevel support
-  const origUpgrade = upgradeBuilding;
-  function upgradeBuildingWithPending(buildingId, instantWithGems = false) {
-    const b = state.village.buildings.find((x) => x.id === buildingId);
-    if (!b) return;
-    if (instantWithGems) return origUpgrade(buildingId, true);
-    const def = BUILDINGS[b.type];
-    if (b.level >= def.maxLevel || b.upgradingUntil) return;
-    const targetLevel = b.level + 1;
-    const cost = getBuildingUpgradeCost(b.type, targetLevel);
-    if (cost.resource === 'gold' && state.village.gold < cost.amount) {
-      emit('toast', { text: `Need ${cost.amount.toLocaleString()} Gold! Click + or use Instant Gem Upgrade.`, type: 'error' });
-      SFX.error();
-      return;
-    }
-    if (cost.resource === 'elixir' && state.village.elixir < cost.amount) {
-      emit('toast', { text: `Need ${cost.amount.toLocaleString()} Elixir! Click + or use Instant Gem Upgrade.`, type: 'error' });
-      SFX.error();
-      return;
-    }
-    if (cost.resource === 'gold') state.village.gold -= cost.amount;
-    if (cost.resource === 'elixir') state.village.elixir -= cost.amount;
-    const durSec = getBuildingBuildTime(b.type, targetLevel);
-    if (durSec <= 0) {
-      b.level = targetLevel;
-      SFX.place();
-      addFloatingText(b.x + def.size / 2, b.y, `LV ${targetLevel}!`, '#fde047', 15);
-    } else {
-      b.pendingLevel = targetLevel;
-      b.upgradingUntil = Date.now() + durSec * 1000;
-      b.upgradeDurationMs = durSec * 1000;
-      SFX.place();
-    }
-    save();
-    emit('stateChanged');
+    emit('toast', { text: 'Fresh isometric village created! 💎', type: 'info' });
   }
 
   window.BC.ENGINE = {
@@ -1191,6 +1172,8 @@
     getStorageCaps,
     getArmyCapacity,
     getArmyUsed,
+    getSpellCapacity,
+    getSpellUsed,
     getBuildingCount,
     getBuildingLimit,
     fillResourceWithGems,
@@ -1199,7 +1182,7 @@
     updatePlacementCursor,
     confirmPlacement,
     cancelPlacement,
-    upgradeBuilding: upgradeBuildingWithPending,
+    upgradeBuilding,
     finishBuildingWithGems,
     finishAllWithGems,
     maxAllVillageWithGems,
@@ -1208,10 +1191,12 @@
     removeWall,
     trainTroop,
     fillArmyWithGems,
+    brewSpell,
     clearArmy,
     upgradeTroop,
     startBattle,
-    deployTroop,
+    deployCard,
+    activateHeroAbility,
     finishBattle,
     returnHome,
     resetVillage,
